@@ -25,10 +25,10 @@ buildscript {
         classpath("org.jetbrains.dokka:versioning-plugin:1.9.20")
 
         /**
-         * Forcing the use of Jackson Core to avoid a conflict between the version used by
-         * Dokka and the one used by OpenAPI Generator.
+         * Aligning all Jackson modules through the BOM to avoid a conflict between the versions
+         * used by Dokka and OpenAPI Generator, and to pick up security fixes.
          */
-        classpath("com.fasterxml.jackson.core:jackson-core:2.15.3")
+        classpath(platform("com.fasterxml.jackson:jackson-bom:2.18.11"))
     }
 }
 
