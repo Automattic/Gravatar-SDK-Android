@@ -82,3 +82,47 @@ tasks.dokkaHtmlMultiModule {
         newVersionDir.resolve("older").deleteRecursively()
     }
 }
+
+/**
+ * Dependabot sees every resolvable configuration, including Dokka's own runtime and plugin classpaths,
+ * because `submit-gradle-dependencies.yml` submits the whole resolved build.
+ */
+tasks.register("checkJacksonVersions") {
+    group = "verification"
+    description = "Fails if any configuration in the build resolves Jackson below the patched version."
+    notCompatibleWithConfigurationCache("Resolves the configurations of every project at execution time")
+
+    val patchedVersion = "2.18.11"
+    val checkedModules = setOf("jackson-core", "jackson-databind")
+
+    doLast {
+        fun String.versionParts() = split('.').map { part -> part.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+        fun isBelowPatched(version: String): Boolean {
+            val parts = version.versionParts()
+            val floor = patchedVersion.versionParts()
+            val firstDifference = parts.zip(floor).firstOrNull { (actual, required) -> actual != required }
+            return firstDifference?.let { (actual, required) -> actual < required } ?: (parts.size < floor.size)
+        }
+
+        val configurations = allprojects.flatMap { project ->
+            val buildscriptConfigurations = project.buildscript.configurations
+                .map { "${project.path} buildscript ${it.name}" to it }
+            val projectConfigurations = project.configurations.map { "${project.path} ${it.name}" to it }
+            (buildscriptConfigurations + projectConfigurations).filter { (_, it) -> it.isCanBeResolved }
+        }
+        val violations = configurations.associate { (location, configuration) ->
+            location to runCatching { configuration.incoming.resolutionResult.allComponents }
+                .getOrDefault(emptySet())
+                .mapNotNull { it.moduleVersion }
+                .filter { it.group.startsWith("com.fasterxml.jackson") && it.name in checkedModules }
+                .filter { isBelowPatched(it.version) }
+                .map { "${it.group}:${it.name}:${it.version}" }
+                .distinct()
+        }.filterValues { it.isNotEmpty() }
+
+        check(violations.isEmpty()) {
+            "Jackson below $patchedVersion is still resolved by ${violations.size} configuration(s):\n" +
+                violations.entries.joinToString("\n") { (location, modules) -> "$location: ${modules.joinToString()}" }
+        }
+    }
+}

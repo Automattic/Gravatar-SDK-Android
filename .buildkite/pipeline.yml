@@ -87,6 +87,14 @@ steps:
       - github_commit_status:
           context: "Binary compatibility check"
 
+  - label: "Jackson versions"
+    command: |
+      echo "--- 🔍 Checking resolved Jackson versions"
+      ./gradlew checkJacksonVersions
+    notify:
+      - github_commit_status:
+          context: "Jackson versions"
+
   - wait: ~
     if: build.branch == "trunk" || build.tag != null
 
